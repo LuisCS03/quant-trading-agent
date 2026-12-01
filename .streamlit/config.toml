@@ -1,0 +1,11 @@
+[theme]
+base = "dark"
+primaryColor = "#4ADE80"
+backgroundColor = "#101010"
+secondaryBackgroundColor = "#1F1F1F"
+textColor = "#FFFFFF"
+
+[server]
+# El proyecto vive en OneDrive: los eventos de archivos no son fiables, así que se revisan por sondeo.
+fileWatcherType = "poll"
+runOnSave = true

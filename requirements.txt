@@ -1,0 +1,8 @@
+streamlit>=1.40,<2
+yfinance>=0.2.50,<1
+numpy>=2.0,<3
+pandas>=2.2,<3
+scipy>=1.14,<2
+plotly>=5.24,<7
+lxml>=5.0          # lo necesita pandas.read_html para leer la lista del S&P 500
+requests>=2.32,<3

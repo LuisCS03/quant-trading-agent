@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+.streamlit/secrets.toml
+data/
+
+# Archivos locales que no son parte de la app
+*.mp4
+*.pkl
+*.out
