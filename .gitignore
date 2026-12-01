@@ -9,3 +9,4 @@ data/
 # Archivos locales que no son parte de la app
 *.pkl
 *.out
+*.mp4
