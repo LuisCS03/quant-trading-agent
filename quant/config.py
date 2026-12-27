@@ -24,7 +24,10 @@ FED_MONTHS_AHEAD = 8
 # Día de decisión (segundo día) de las reuniones FOMC. Añade aquí las de años siguientes
 # tomándolas del calendario oficial: https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm
 FOMC_DATES = [date(2026, 1, 28), date(2026, 3, 18), date(2026, 4, 29), date(2026, 6, 17),
-              date(2026, 7, 29), date(2026, 9, 16), date(2026, 10, 28), date(2026, 12, 9)]
+              date(2026, 7, 29), date(2026, 9, 16), date(2026, 10, 28), date(2026, 12, 9),
+              date(2027, 1, 27), date(2027, 3, 17), date(2027, 4, 28), date(2027, 6, 9),
+              date(2027, 7, 28), date(2027, 9, 15), date(2027, 10, 27), date(2027, 11, 17),
+              date(2028, 1, 26)]
 
 # ── Red ──
 HTTP_TIMEOUT = 30
@@ -51,8 +54,9 @@ SECTORS_ES = {
     "Technology": "Tecnología",
     "Telecommunications": "Telecomunicaciones",
     "Basic Materials": "Materiales",
-    # Clasificación de la lista completa del Nasdaq
-    "Finance": "Financieras",
-    "Miscellaneous": "Otros",
-    "": "Sin sector",
+    # Clasificación de Yahoo (lista del NYSE)
+    "Consumer Cyclical": "Consumo discrecional",
+    "Consumer Defensive": "Consumo básico",
+    "Financial Services": "Financieras",
+    "Healthcare": "Salud",
 }

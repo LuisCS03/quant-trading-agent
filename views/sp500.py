@@ -38,28 +38,32 @@ def nasdaq_view():
     _drawdown_view("nasdaq100", "Nasdaq-100", "💻", "nq_min_drop", "nq_scr_drop", "las 100")
 
 
-# Tamaño mínimo para el Nasdaq Composite (más de 3.000 acciones, muchas muy pequeñas).
-CAP_OPTIONS = {
-    "Más de $10 mil millones (~320)": 10e9,
-    "Más de $2 mil millones (~830)": 2e9,
-    "Más de $300 millones (~1.700)": 3e8,
-    "Todas (~3.300)": 0.0,
-}
+# El NYSE tiene más de 2.000 acciones, muchas pequeñas: solo se revisan las de más de $10 mil millones.
+NYSE_MIN_CAP = 10e9
 
 
-def nasdaq_composite_view():
+def nyse_view():
     _drawdown_view(
-        "nasdaq", "Nasdaq Composite", "🌐", "nqc_min_drop", "nqc_scr_drop", "las empresas elegidas", cap_key="nqc_cap"
+        "nyse", "NYSE", "🗽", "ny_min_drop", "ny_scr_drop", "las ~660", min_cap=NYSE_MIN_CAP,
+        note="Solo empresas que valen más de \\$10 mil millones en bolsa.",
     )
 
 
 def _drawdown_view(
-    index: str, name: str, icon: str, slider_key: str, applied_key: str, size: str, cap_key: str | None = None
+    index: str,
+    name: str,
+    icon: str,
+    slider_key: str,
+    applied_key: str,
+    size: str,
+    min_cap: float = 0.0,
+    note: str = "",
 ) -> None:
-    """Página de caídas desde el máximo histórico de un índice (S&P 500, Nasdaq-100 o Nasdaq Composite).
-    Con `cap_key` se agrega un filtro de tamaño mínimo que se aplica antes de descargar."""
+    """Página de caídas desde el máximo histórico de un índice (S&P 500, Nasdaq-100 o NYSE).
+    `min_cap` deja solo las empresas con capitalización mayor, antes de descargar."""
     st.title(f"{icon} {name}: acciones lejos de su máximo histórico")
-    st.caption(f"Lista de empresas del {name} que han caído al menos el umbral elegido. {DISCLAIMER}")
+    intro = f"Lista de empresas del {name} que han caído al menos el umbral elegido."
+    st.caption(" ".join(part for part in (intro, note, DISCLAIMER) if part))
 
     with st.sidebar:
         st.header("Filtro")
@@ -73,22 +77,9 @@ def _drawdown_view(
             key=slider_key,
             help="0.50 = solo acciones que valen la mitad o menos que su máximo histórico.",
         )
-        cap_label = None
-        if cap_key:
-            st.session_state.setdefault(cap_key, "Más de $2 mil millones (~830)")
-            cap_label = st.selectbox(
-                "Tamaño mínimo de la empresa",
-                list(CAP_OPTIONS),
-                key=cap_key,
-                help="Capitalización de mercado (precio × acciones). Incluir las pequeñas hace la primera carga "
-                "mucho más lenta: con todas puede tardar 5-10 minutos.",
-            )
         if st.button(f"Cargar lista del {name}", type="primary", width="stretch"):
             st.session_state[applied_key] = min_drop
-            st.session_state[applied_key + "_cap"] = cap_label
-        changed = applied_key in st.session_state and (
-            st.session_state[applied_key] != min_drop or st.session_state.get(applied_key + "_cap") != cap_label
-        )
+        changed = applied_key in st.session_state and st.session_state[applied_key] != min_drop
         if changed:
             st.caption("Cambiaste el filtro. Pulsa el botón para aplicarlo.")
 
@@ -101,7 +92,6 @@ def _drawdown_view(
         return
 
     drop = st.session_state[applied_key]
-    min_cap = CAP_OPTIONS.get(st.session_state.get(applied_key + "_cap"), 0.0) if cap_key else 0.0
     try:
         full = full_drawdown_table(index, min_cap)
     except DataUnavailableError as ex:

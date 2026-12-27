@@ -148,39 +148,46 @@ def test_constituents_rejects_changed_format(monkeypatch):
         screener.constituents("nasdaq100")
 
 
-def test_composite_constituents_keep_only_common_stock(monkeypatch):
-    rows = [
-        {"symbol": "AAA", "name": "Alpha Inc. Common Stock", "sector": "Technology", "marketCap": "5000000000"},
-        {"symbol": "AAAW", "name": "Alpha Inc. Warrants", "sector": "Technology", "marketCap": "1000"},
-        {"symbol": "SPAC", "name": "Blank Check Corp. Class A Ordinary Shares", "sector": "Finance",
-         "marketCap": "0"},
-        {"symbol": "BBB", "name": "Beta Ltd. American Depositary Shares", "sector": "", "marketCap": "300000000"},
-    ]
+def _fake_screen(per_sector: int):
+    """yf.screen falso: `per_sector` acciones por sector, entregadas en páginas."""
 
-    class Resp:
-        def raise_for_status(self):
-            pass
+    def screen(query, size, offset, **k):
+        sector = str(query).split("sector")[-1]
+        n = min(size, per_sector - offset)
+        quotes = [{"symbol": f"S{abs(hash(sector)) % 997}X{offset + i}", "longName": f"Empresa {offset + i}",
+                   "marketCap": 5e9} for i in range(max(n, 0))]
+        return {"total": per_sector, "quotes": quotes}
 
-        def json(self):
-            return {"data": {"rows": rows}}
-
-    monkeypatch.setattr(screener.requests, "get", lambda *a, **k: Resp())
-    cons = screener.composite_constituents()
-    assert cons["Ticker"].tolist() == ["AAA", "BBB"]
-    assert cons["Empresa"].tolist() == ["Alpha Inc.", "Beta Ltd."]
-    assert cons["Sector"].tolist() == ["Tecnología", "Sin sector"]
+    return screen
 
 
-def test_composite_drawdown_filters_by_size_before_downloading(monkeypatch):
-    cons = pd.DataFrame({"Ticker": ["BIG", "TINY"], "Empresa": ["B", "T"], "Sector": ["Salud", "Salud"],
-                         "Capitalización": [5e9, 1e8]})
-    monkeypatch.setattr(screener, "composite_constituents", lambda: cons)
-    asked = []
+def test_nyse_constituents_pages_through_every_sector(monkeypatch):
+    monkeypatch.setattr(screener, "SCREEN_PAGE", 3)
+    monkeypatch.setattr(screener.yf, "screen", _fake_screen(7))
+    cons = screener.nyse_constituents(2e9)
+    assert list(cons.columns) == ["Ticker", "Empresa", "Sector", "Capitalización"]
+    assert len(cons) == 7 * len(screener.YAHOO_SECTORS)
+    assert {"Salud", "Financieras", "Consumo discrecional"} <= set(cons["Sector"])
 
-    def download(chunk, **k):
-        asked.extend(chunk)
-        return pd.DataFrame({("BIG", "High"): [100, 100], ("BIG", "Close"): [90, 40]})
 
-    monkeypatch.setattr(screener.yf, "download", download)
-    out = screener.drawdown_table(0.5, index="nasdaq", min_cap=1e9)
-    assert asked == ["BIG"] and out["Ticker"].tolist() == ["BIG"]
+def test_nyse_constituents_rejects_empty_or_failed_answers(monkeypatch):
+    monkeypatch.setattr(screener.yf, "screen", _fake_screen(0))
+    with pytest.raises(DataUnavailableError):
+        screener.nyse_constituents()
+
+    def boom(*a, **k):
+        raise RuntimeError("caído")
+
+    monkeypatch.setattr(screener.yf, "screen", boom)
+    with pytest.raises(DataUnavailableError):
+        screener.nyse_constituents()
+
+
+def test_nyse_drawdown_passes_size_filter_to_the_list(monkeypatch):
+    cons = pd.DataFrame({"Ticker": ["BIG"], "Empresa": ["B"], "Sector": ["Salud"], "Capitalización": [5e9]})
+    sizes = []
+    monkeypatch.setattr(screener, "nyse_constituents", lambda min_cap: sizes.append(min_cap) or cons)
+    prices = pd.DataFrame({("BIG", "High"): [100, 100], ("BIG", "Close"): [90, 40]})
+    monkeypatch.setattr(screener.yf, "download", lambda chunk, **k: prices)
+    out = screener.drawdown_table(0.5, index="nyse", min_cap=1e9)
+    assert sizes == [1e9] and out["Ticker"].tolist() == ["BIG"]

@@ -2,7 +2,6 @@ import io
 import logging
 
 import pandas as pd
-import requests
 import yfinance as yf
 
 from . import config
@@ -47,41 +46,44 @@ def constituents(index: str = "sp500") -> pd.DataFrame:
     return df[["Ticker", "Empresa", "Sector"]]
 
 
-COMPOSITE_URL = "https://api.nasdaq.com/api/screener/stocks"
-# Warrants, derechos y unidades cotizan en el Nasdaq pero no son acciones comunes.
-NOT_STOCK = r"\b(?:Warrants?|Rights?|Units?)\b"
-# "Apple Inc. Common Stock" -> "Apple Inc."
-SHARE_SUFFIX = (
-    r"\s+(?:Class [A-Z] )?(?:Common Stock|Common Shares|Ordinary Shares|Subordinate Voting Shares|"
-    r"American Depositary Shares|Depositary Shares|ADS)\b.*$"
-)
+# Sectores de la clasificación de Yahoo. La lista del NYSE se pide sector por sector: así cada
+# acción trae su sector y quedan fuera los fondos cerrados, que no tienen sector.
+YAHOO_SECTORS = [
+    "Basic Materials", "Communication Services", "Consumer Cyclical", "Consumer Defensive", "Energy",
+    "Financial Services", "Healthcare", "Industrials", "Real Estate", "Technology", "Utilities",
+]
+SCREEN_PAGE = 250  # máximo de resultados por consulta
 
 
-def composite_constituents() -> pd.DataFrame:
-    """Todas las acciones listadas en el Nasdaq (Nasdaq Composite): símbolo, nombre, sector y capitalización.
-    Se excluyen warrants, derechos, unidades y las que no reportan capitalización (p. ej. SPAC sin operar)."""
+def nyse_constituents(min_cap: float = 0.0) -> pd.DataFrame:
+    """Acciones que cotizan en la Bolsa de Nueva York (NYSE) con capitalización mayor que `min_cap`:
+    símbolo, nombre, sector y capitalización."""
+    from yfinance import EquityQuery as Q
+
+    rows = []
     try:
-        r = requests.get(
-            COMPOSITE_URL,
-            params={"tableonly": "true", "limit": "10000", "exchange": "nasdaq", "download": "true"},
-            headers={"User-Agent": config.USER_AGENT, "Accept": "application/json"},
-            timeout=config.HTTP_TIMEOUT,
-        )
-        r.raise_for_status()
-        rows = r.json()["data"]["rows"]
-    except (requests.RequestException, ValueError, KeyError, TypeError) as ex:
-        log.warning("Fallo descargando la lista del Nasdaq: %s", ex)
-        raise DataUnavailableError("No se pudo descargar la lista del Nasdaq") from ex
-    df = pd.DataFrame(rows)
-    if not {"symbol", "name", "sector", "marketCap"}.issubset(df.columns):
-        raise DataUnavailableError("La lista del Nasdaq cambió de formato")
-    df = df.rename(columns={"symbol": "Ticker", "name": "Empresa", "sector": "Sector"})
-    df["Capitalización"] = pd.to_numeric(df["marketCap"], errors="coerce")
-    df = df[(df["Capitalización"] > 0) & ~df["Empresa"].str.contains(NOT_STOCK, case=False, regex=True)]
+        for sector in YAHOO_SECTORS:
+            query = Q("and", [Q("eq", ["exchange", "NYQ"]), Q("gt", ["intradaymarketcap", max(min_cap, 1)]),
+                              Q("eq", ["sector", sector])])
+            offset = 0
+            while True:
+                page = yf.screen(query, size=SCREEN_PAGE, offset=offset, sortField="intradaymarketcap")
+                quotes = page.get("quotes") or []
+                rows += [{"Ticker": q.get("symbol"), "Empresa": q.get("longName") or q.get("shortName"),
+                          "Sector": sector, "Capitalización": q.get("marketCap")} for q in quotes]
+                offset += len(quotes)
+                if not quotes or offset >= page.get("total", 0):
+                    break
+    except Exception as ex:  # yfinance lanza tipos variados según el fallo
+        log.warning("Fallo descargando la lista del NYSE: %s", ex)
+        raise DataUnavailableError("No se pudo descargar la lista del NYSE") from ex
+    df = pd.DataFrame(rows, columns=["Ticker", "Empresa", "Sector", "Capitalización"]).dropna(subset=["Ticker"])
+    if len(df) < 50:
+        raise DataUnavailableError("La lista del NYSE llegó vacía o incompleta")
     df["Ticker"] = df["Ticker"].str.strip().str.replace(".", "-", regex=False)
-    df["Empresa"] = df["Empresa"].str.replace(SHARE_SUFFIX, "", case=False, regex=True).str.strip()
-    df["Sector"] = df["Sector"].fillna("").map(config.SECTORS_ES).fillna(df["Sector"])
-    return df[["Ticker", "Empresa", "Sector", "Capitalización"]].reset_index(drop=True)
+    df["Empresa"] = df["Empresa"].fillna(df["Ticker"])
+    df["Sector"] = df["Sector"].map(config.SECTORS_ES).fillna(df["Sector"])
+    return df.drop_duplicates("Ticker").reset_index(drop=True)
 
 
 def sp500_constituents() -> pd.DataFrame:
@@ -96,9 +98,8 @@ def drawdown_table(min_drop: float = 0.5, batch: int = 100, index: str = "sp500"
     `result.attrs["failed_batches"]`."""
     if index == "sp500":
         cons = sp500_constituents()
-    elif index == "nasdaq":
-        cons = composite_constituents()
-        cons = cons[cons["Capitalización"] >= min_cap]  # filtra antes de descargar: miles de acciones pesan
+    elif index == "nyse":
+        cons = nyse_constituents(min_cap)  # filtra por tamaño antes de descargar: miles de acciones pesan
     else:
         cons = constituents(index)
     tickers = cons["Ticker"].tolist()
